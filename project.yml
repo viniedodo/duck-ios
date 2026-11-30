@@ -1,0 +1,52 @@
+name: DuckConsole
+options:
+  bundleIdPrefix: com.viniedodo
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  DuckCore:
+    path: Packages/DuckCore
+  WebRTC:
+    url: https://github.com/stasel/WebRTC.git
+    exactVersion: 158.0.0
+targets:
+  DuckConsole:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_NAME: DuckConsole
+        PRODUCT_BUNDLE_IDENTIFIER: com.viniedodo.duckconsole
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_BITCODE: NO
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        DEVELOPMENT_TEAM: ""
+        SWIFT_STRICT_CONCURRENCY: minimal
+    dependencies:
+      - package: DuckCore
+        product: DuckCore
+      - package: WebRTC
+        product: WebRTC
+schemes:
+  DuckConsole:
+    build:
+      targets:
+        DuckConsole: all
+    archive:
+      config: Release

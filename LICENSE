@@ -1,0 +1,24 @@
+DuckConsole for iOS — 许可 / License
+
+本项目（以下简称"本 App"）是对 Microduck-kissqy 网页中控
+（Microduck Console Studio V315，https://github.com/kissqy/Microduck-kissqy）
+的 SwiftUI 原生重写。本 App 的 Swift 代码为重新编写，没有复制上游的
+Python / JavaScript / CSS 源码；但界面结构、中文文案、关节编号与名称、
+手柄映射参数等参照了上游中控。为尊重上游作者的权利，本 App 整体按与上游
+中控相同的条款发布：
+
+  个人非商业使用许可 1.0（Personal Non-Commercial License 1.0）
+  全文见 licenses/upstream/Personal-NonCommercial.txt，
+  上游许可范围见 licenses/upstream/LICENSE-SCOPE.txt。
+
+即：允许自然人以个人非商业目的学习、使用、修改及免费分享；分享源码、
+修改版或编译后的 IPA 时，须附本文件、上述许可与范围、作者署名、第三方
+声明（NOTICE.md）及修改说明。公司或其他组织使用、商业使用、收费服务、
+随收费产品分发，须事先取得上游相关权利人的书面许可。
+
+本 App 不是上游官方移植，与 Microduck / kissqy 无隶属或背书关系。
+
+第三方组件继续适用各自许可，见 NOTICE.md 与 licenses/third-party/。
+
+内容按现状提供，在适用法律允许范围内不提供任何保证；作者不承担因使用
+本 App 控制机器人造成的任何损失或伤害。
