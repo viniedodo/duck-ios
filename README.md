@@ -205,6 +205,11 @@ licenses/                       上游许可与第三方许可全文
 
 ## 11. 更新记录
 
+- **0.2.1**（build 3）
+  - 修复 GitHub Actions 上 `swift test` 失败：上游 sudo 包装器 `WRAPPER_SOURCE` 用的 `os.memfd_create` 只有 Linux 的 Python 才有，macOS runner 上会报「管理输入帧无效或无法执行，命令未重发」并退出 125。只影响测试主机；Zero 是 Linux，真机流程不变。
+  - 测试改为：任何平台都用等价的临时文件替身真正执行上游 wrapper 的全部帧校验（含 3 个坏帧反例）；与 Zero 完全相同的原生调用只在有 memfd_create 的 Linux 上运行，macOS 上跳过并写明原因。
+  - 修正测试替身里 `NSLock` 在 async 函数中的用法（改为 `withLock`），消除 Swift 6 警告。
+  - 单元测试 33 → 35 个。
 - **0.2.0**
   - 新增「手柄连接修复」（移植 V315 `gamepad_repair.py`，原样在 Zero 上运行；sudo 密码只走 stdin，默认不保存）。
   - 新增 App 图标（上游作者实机照片裁剪）。

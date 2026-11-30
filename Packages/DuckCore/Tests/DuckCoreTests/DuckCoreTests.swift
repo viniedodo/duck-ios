@@ -16,13 +16,12 @@ final class MemoryChannel: ByteChannel, @unchecked Sendable {
     }
     func feed(_ s: String) { cont.yield(Data(s.utf8)) }
     func send(_ data: Data) async throws {
-        lock.lock(); sentData.append(data); lock.unlock()
+        lock.withLock { sentData.append(data) }
         onSend?(data)
     }
     func close() { cont.finish() }
     var sent: [JSONValue] {
-        lock.lock(); defer { lock.unlock() }
-        return sentData.flatMap { d in d.split(separator: 0x0A).compactMap { try? JSONValue.parse(Data($0)) } }
+        lock.withLock { sentData }.flatMap { d in d.split(separator: 0x0A).compactMap { try? JSONValue.parse(Data($0)) } }
     }
 }
 

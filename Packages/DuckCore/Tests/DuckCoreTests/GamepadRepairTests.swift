@@ -67,23 +67,86 @@ final class GamepadRepairTests: XCTestCase {
         XCTAssertTrue(n.hasSuffix("'{\"address\": \"\", \"operation\": \"repair\"}'"))
     }
 
-    /// 用上游原样的 WRAPPER_SOURCE 验证认证帧：sudo 没吃掉的密码行会被丢弃，业务 stdin 为空。
+    /// 上游 WRAPPER_SOURCE 用 `os.memfd_create` 把业务输入换成 stdin。这个函数只在 Linux 上存在
+    /// （Python 文档：Availability: Linux >= 3.17），macOS 的 python3 没有它，wrapper 会走
+    /// `except BaseException` 打印「管理输入帧无效或无法执行，命令未重发」并退出 125。
+    /// Zero 是 Linux，所以真机路径不受影响；测试在缺少 memfd_create 的主机上换成等价的临时文件替身，
+    /// 让 wrapper 的其余逐字节校验（密码行丢弃、MAGIC、长度头、EOF）在任何平台上都真正执行。
+    private static let harness = """
+    import os, sys, tempfile
+    if not hasattr(os, 'memfd_create'):
+        def memfd_create(name, flags=0):
+            fd, path = tempfile.mkstemp(prefix=name)
+            os.unlink(path)
+            return fd
+        os.memfd_create = memfd_create
+        os.MFD_CLOEXEC = 0
+    src = sys.argv[1]
+    sys.argv = ['-c'] + sys.argv[2:]
+    exec(compile(src, '<WRAPPER_SOURCE>', 'exec'), {'__name__': '__main__'})
+    """
+
+    private func runWrapper(frame: Data, viaHarness: Bool) throws -> (Int32, String) {
+        let target = ["python3", "-c", "import sys; d=sys.stdin.read(); print('EMPTY' if d=='' else 'LEAK:'+repr(d))"]
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        p.arguments = viaHarness
+            ? ["python3", "-u", "-c", Self.harness, UpstreamScripts.manageWrapper] + target
+            : ["python3", "-u", "-c", UpstreamScripts.manageWrapper] + target
+        let inp = Pipe(), out = Pipe()
+        p.standardInput = inp
+        p.standardOutput = out
+        try p.run()
+        inp.fileHandleForWriting.write(frame)
+        try inp.fileHandleForWriting.close()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        return (p.terminationStatus, text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private func hostHasMemfd() throws -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        p.arguments = ["python3", "-c", "import os, sys; sys.exit(0 if hasattr(os, 'memfd_create') else 3)"]
+        try p.run()
+        p.waitUntilExit()
+        return p.terminationStatus == 0
+    }
+
+    /// 帧格式在任何平台都要被上游 wrapper 接受：sudo 没吃掉的密码行被丢弃，业务 stdin 为空。
     func testFrameAcceptedByUpstreamWrapper() throws {
         for pw in ["s3cret pw", nil] as [String?] {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            p.arguments = ["python3", "-u", "-c", UpstreamScripts.manageWrapper,
-                           "python3", "-c", "import sys; d=sys.stdin.read(); print('EMPTY' if d=='' else 'LEAK:'+repr(d))"]
-            let inp = Pipe(), out = Pipe()
-            p.standardInput = inp
-            p.standardOutput = out
-            try p.run()
-            inp.fileHandleForWriting.write(GamepadRepair.stdinFrame(password: pw))
-            try inp.fileHandleForWriting.close()
-            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            p.waitUntilExit()
-            XCTAssertEqual(p.terminationStatus, 0)
-            XCTAssertEqual(text.trimmingCharacters(in: .whitespacesAndNewlines), "EMPTY")
+            let (code, text) = try runWrapper(frame: GamepadRepair.stdinFrame(password: pw), viaHarness: true)
+            XCTAssertEqual(code, 0)
+            XCTAssertEqual(text, "EMPTY")
+        }
+    }
+
+    /// 反例：wrapper 的校验真的在跑——坏帧被拒绝（125），而不是被放行。
+    func testUpstreamWrapperRejectsBadFrames() throws {
+        let magic = Data(UpstreamScripts.manageMagic.utf8)
+        let bad: [Data] = [
+            Data("pw\n".utf8) + magic + Data("5\n".utf8),            // 长度头与实际不符
+            Data("pw\n".utf8) + magic + Data("0\nextra".utf8),       // EOF 前多出数据
+            Data("pw\nMICRODUCK\n0\n".utf8),                          // 没有 MAGIC
+        ]
+        for f in bad {
+            let (code, text) = try runWrapper(frame: f, viaHarness: true)
+            XCTAssertEqual(code, 125)
+            XCTAssertEqual(text, "")
+        }
+    }
+
+    /// 与 Zero 完全相同的调用方式（`python3 -u -c WRAPPER_SOURCE …`，真 memfd_create）。只在有
+    /// memfd_create 的 Linux 主机上能跑；macOS 上跳过并说明原因（已由上面的替身测试覆盖帧格式）。
+    func testFrameAcceptedByUpstreamWrapperNativeLinuxPath() throws {
+        guard try hostHasMemfd() else {
+            throw XCTSkip("本机 python3 没有 os.memfd_create（仅 Linux 提供）；上游 wrapper 只能在 Linux 上原样运行，Zero 为 Linux")
+        }
+        for pw in ["s3cret pw", nil] as [String?] {
+            let (code, text) = try runWrapper(frame: GamepadRepair.stdinFrame(password: pw), viaHarness: false)
+            XCTAssertEqual(code, 0)
+            XCTAssertEqual(text, "EMPTY")
         }
     }
 
