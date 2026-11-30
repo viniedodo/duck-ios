@@ -65,6 +65,7 @@ App ──http://Zero:8080/frame──> 快照（备用）
 | 表情 / 叫声（LT 长叫、RT 短叫等） | 控制 → 声音 | `robot.sound {tag}`（greet/inquire/chirp/coo/peck/wheee/alarm） | `V315/remote_audio.py`、`native/duck-ipc-proto/src/lib.rs` |
 | 停止 | **所有页面顶部常驻 STOP** | 连续意图清零（move=0、pose inactive、mouth=0），再 `robot.stop` 请求 | `native/duck-ipc-proto/src/lib.rs`（"速度归零，不是卸力"） |
 | 实体手柄在线时禁用网页输入 | 控制页横幅 + 禁用摇杆/技能 | 远端读 `/sys/class/input`，排除上游虚拟手柄 "Microduck R17 Web Xbox" | `V315/remote_input.py`、`V315/input_channel.py` |
+| 手柄连接修复（GameSir Nova 2 Lite） | 控制 → 右上角「手柄连接修复」 | 在 SSH 会话里以 `sudo -S -p '' -- python3 -u -c WRAPPER python3 -u -c gamepad_repair.py '{"address":…,"operation":"repair\|pair"}'` 运行**原样的上游脚本**；密码只走 stdin 认证帧；stderr 进度行、stdout JSON 回执 | `V315/gamepad_repair.py`、`V315/service_control.py`（`repair_gamepad`、`_manage`）、`V315/manage_stdin.py`、`V315/sudo_credential.py`、`V315/static/gamepad-repair.js` |
 | 执行器 · 舵机诊断（15 关节） | 舵机 | `robot.busStatus`（运动模式读 `native.joints[]`，调试模式读 `last_sample.servos[]`） | `V315/service_data.py`、`V315/telemetry.py` |
 | 导出舵机 CSV | 舵机 → 分享 | 本地由 busStatus 生成 | `V315/console.py`（`/api/servos.csv`） |
 | IMU · 身体姿态 | 传感器 | `robot.state.gravity` → 横滚/俯仰，陀螺 | `V315/static/pose.js`、`V315/agent.py` |
@@ -75,6 +76,25 @@ App ──http://Zero:8080/frame──> 快照（备用）
 | 轨迹与系统 | 总览 → 运动状态 / Zero 系统 | `robot.state.odom`、远端读 `/proc`、`/run/*/identity.json` | `V315/agent.py`、`V315/telemetry.py` |
 | 系统日志 / 事件日志 | 总览 → 系统日志 | App 自己的连接与 RPC 事件日志，可分享导出 | `V315/system_log.py`（上游也是中控本地的会话事件日志） |
 
+### 手柄连接修复是怎么做的
+
+与电脑中控完全相同：App 不自己拼 `bluetoothctl` 步骤，而是把 V315 的 `gamepad_repair.py` **逐字节原样**
+（sha256 `1624a587…792d`，单元测试校验）通过 SSH 交给 Zero，用 sudo 以 root 执行一次。脚本做的事：
+
+1. 取锁 `/run/microduck-pad-repair.lock`（另一项修复在跑就返回「busy」）；全程 120 秒上限。
+2. 核对 `gamesir-xboxd.service`、`padd.service`、`bluetooth.service` 已安装；`bluetoothctl devices` / `info` 确认目标是 `GameSir-Nova 2 Lite`（多只时要求填 MAC，不是这只手柄就拒绝，不删配对）。
+3. **连接／修复**（默认）：已连接且输入链就绪 → 直接返回，什么都不动；未配对 → 提示勾选「首次／重新配对」；否则必要时启动 bluetooth，`power on`，`connect <MAC> <HID UUID>`。
+4. **首次／重新配对**（勾选后，且 App 再弹确认）：记下输入服务状态 → `systemctl stop gamesir-xboxd padd` → 若 robotd 在跑，发 `robot.relax` 并轮询 `robot.busStatus` 直到确认扭矩已断（**鸭子会瘫倒，不会自动 HOME**）→ 临时停 `btd`（手机连接服务）→ `bluetoothctl`：`power on`、`remove <MAC>`、`power off/on`（复位适配器）、`agent off`、`agent NoInputNoOutput`、`pairable on`、`scan on`（最多 15 秒）、`scan off`、`pair`、`trust`、`connect <MAC> HID`。遇到 PIN/密码确认会中止。
+5. 按层确认：蓝牙已连接 → 实体 GameSir 输入出现 → 虚拟 Xbox 已创建 → padd 已打开虚拟 Xbox；只启动缺失的服务、只重启缺虚拟 Xbox 的桥接或没打开它的 padd，**从不重启 robotd，不改开机自启设置**。
+6. 结束时（无论成败）关闭 bluetoothctl 会话，恢复它暂停过的输入服务与 btd，并回报分层状态。
+
+sudo：没有已知密码时先试 `sudo -n`（免密 sudo）；需要密码时 App 才弹输入框。密码只写进 SSH 标准输入的认证帧
+（上游 `manage_stdin.framed_input`），不出现在命令行、进度或日志里（日志里还会把它替换成「[已隐藏]」）。
+与电脑中控一样默认只在本次运行期间记在内存；勾选「记住到本机钥匙串」才保存（仅本机、解锁后可读）。密码错误时自动清除。
+
+取消：上游这个操作「执行一次，不自动重试」，没有中途取消。App 的「停止等待」只停止等待结果，**不会中断**板上事务——
+中途掐断可能让输入服务停在暂停状态；脚本自己有 120 秒上限并在结束时恢复服务。App 端等待上限 255 秒（上游 240 + 15）。
+
 ## 3. 没有移植的功能，以及原因
 
 | 网页功能 | 原因 |
@@ -83,7 +103,6 @@ App ──http://Zero:8080/frame──> 快照（备用）
 | 固件 / 服务升级（firmware.js、firmware_packages.py、staging_upload.py） | 需要上传安装包并在 Zero 上安装，失败可能让鸭子无法启动 |
 | Wi-Fi / 热点设置（wifi_manager.py、hotspot_control.py） | 需要 Zero 的 sudo 密码；改错会让手机和电脑都连不上鸭子 |
 | AI 智能体 · 语音与视觉（豆包，ai_*.py） | 依赖电脑的麦克风/扬声器、豆包 API 密钥和大量 Python 依赖（`_ai_vendor`） |
-| 手柄修复（gamepad_repair.py） | 在 Zero 上驱动 `bluetoothctl` 删除/重新配对手柄，并会先卸力，交互流程长 |
 | 调试记录与回放、导出诊断包 | 依赖 console.py 本地录制与打包；App 只提供日志与舵机 CSV 导出 |
 | 鸭子 3D 视图（three.js + 约 11 MB 网格） | 体积大、需要 SceneKit 重做；对控制无影响 |
 | 合唱（chorale） | 依赖蓝牙同步与 btd 设置流程 |
@@ -153,7 +172,13 @@ App ──http://Zero:8080/frame──> 快照（备用）
 - 摄像头快照每次都会冷启动采集，可能慢或失败，优先用 WebRTC 视频。
 - 触屏手柄默认速度比上游低（0.15 m/s、1.0 rad/s），上限与上游相同（0.3 m/s、1.5 rad/s）。
 
-## 8. 目录结构
+## 8. App 图标
+
+图标裁剪自上游仓库作者的实机照片 `docs/assets/build-robot.jpg`
+（kissqy/Microduck-kissqy，提交 9fc9bac，sha256 `6054c452…9b8e`），1024×1024、无透明通道，
+用 `tools/make_icon.py` 可重新生成。照片属于上游 `docs/` 中作者原创资料，按个人非商业条款使用，见 `NOTICE.md`。
+
+## 9. 目录结构
 
 ```
 project.yml                     XcodeGen 工程描述（CI 里生成 .xcodeproj）
@@ -161,17 +186,28 @@ App/                            SwiftUI App（视图、钥匙串、设置、WebR
 Packages/DuckCore/              纯 Swift 核心：SSH、JSON-RPC、模型、手柄映射、会话
   Sources/DuckProbe/            命令行探针（只用于测试替身）
 tools/fake_robotd.py            模拟 robotd / tofd，用于本地端到端测试
+tools/embed_upstream.py         把上游 gamepad_repair.py 原样嵌入 Swift
+tools/make_icon.py              重新生成 App 图标
 scripts/package_ipa.sh          打包并静态检查未签名 ipa
 .github/workflows/build-ipa.yml GitHub Actions
 licenses/                       上游许可与第三方许可全文
 ```
 
-## 9. 许可与署名
+## 10. 许可与署名
 
 - 上游：**Microduck-kissqy**（<https://github.com/kissqy/Microduck-kissqy>），Console Studio V315。
   中控原创部分采用**个人非商业使用许可 1.0**；固件 Rust 工作区与 `duck-ipc-proto` 为 Apache-2.0。
-- 本 App 的 Swift 代码为重新编写，未复制上游 Python/JS/CSS；但界面结构、文案、关节命名与手柄参数参照了上游中控，
+- 本 App 的 Swift 代码为重新编写；唯一原样包含的上游代码是手柄修复所需的 `gamepad_repair.py` 与 `manage_stdin.WRAPPER_SOURCE`（未修改，见 `Packages/DuckCore/Sources/DuckCore/Upstream/`）。界面结构、文案、关节命名与手柄参数也参照了上游中控，
   因此**整体按上游相同的个人非商业条款发布**（见 `LICENSE`）：仅限自然人个人非商业学习、使用、修改与免费分享；
   组织或商业用途须事先取得上游权利人书面许可。分享时请保留 `LICENSE`、`NOTICE.md`、`licenses/` 与修改说明。
 - 第三方：stasel/WebRTC（BSD 风格 + 专利授权）、apple/swift-nio、swift-nio-ssh、swift-crypto 等（Apache-2.0），详见 `NOTICE.md`。
 - 本项目不是上游官方移植，与 Microduck / kissqy 无隶属或背书关系。
+
+## 11. 更新记录
+
+- **0.2.0**
+  - 新增「手柄连接修复」（移植 V315 `gamepad_repair.py`，原样在 Zero 上运行；sudo 密码只走 stdin，默认不保存）。
+  - 新增 App 图标（上游作者实机照片裁剪）。
+  - GitHub Actions 升级到 Node 24 版本：`actions/checkout@v7`、`actions/upload-artifact@v7`、`actions/download-artifact@v8`，消除 Node.js 20 弃用警告；ipa 检查增加图标校验。
+  - 单元测试 23 → 33 个。
+- **0.1.0** 首个原生版本。

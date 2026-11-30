@@ -43,6 +43,36 @@ let config = ConnectionConfig(host: host, port: Int(args["port"] ?? "22") ?? 22,
                               tofSocket: args["tof"] ?? RemoteCommands.tofdSocket)
 let seconds = Double(args["seconds"] ?? "4") ?? 4
 
+// --repair repair|pair [--mac AA:..] [--sudo-file F]：只跑一次手柄修复事务（只应对测试主机使用）。
+if let op = args["repair"] {
+    let sem = DispatchSemaphore(value: 0)
+    var code: Int32 = 0
+    Task {
+        defer { sem.signal() }
+        do {
+            let session = try await DuckSession.connect(config)
+            let pw = args["sudo-file"].flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }?
+                .trimmingCharacters(in: .newlines)
+            do {
+                let r = try await session.runGamepadRepair(
+                    address: args["mac"] ?? "", operation: GamepadRepair.Operation(rawValue: op) ?? .repair, password: pw,
+                    onProgress: { p in out("PROGRESS \(p.phase) \(p.status) \(p.title) · \(p.message)") },
+                    onDetail: { d in out("DETAIL \(d)") })
+                out("RECEIPT status=\(r.status) phase=\(r.phase) message=\(r.message)")
+            } catch let f as GamepadRepair.Failure {
+                out("REPAIR_FAILURE \(f)")
+                code = 4
+            }
+            await session.close()
+        } catch {
+            out("CONNECT_ERROR \(error)")
+            code = 3
+        }
+    }
+    sem.wait()
+    exit(code)
+}
+
 let done = DispatchSemaphore(value: 0)
 var exitCode: Int32 = 0
 Task {

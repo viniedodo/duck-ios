@@ -2,9 +2,11 @@ DuckConsole for iOS — 许可 / License
 
 本项目（以下简称"本 App"）是对 Microduck-kissqy 网页中控
 （Microduck Console Studio V315，https://github.com/kissqy/Microduck-kissqy）
-的 SwiftUI 原生重写。本 App 的 Swift 代码为重新编写，没有复制上游的
-Python / JavaScript / CSS 源码；但界面结构、中文文案、关节编号与名称、
-手柄映射参数等参照了上游中控。为尊重上游作者的权利，本 App 整体按与上游
+的 SwiftUI 原生重写。本 App 的 Swift 代码为重新编写；唯一原样包含的上游
+代码是手柄连接修复用的 gamepad_repair.py 与 manage_stdin.WRAPPER_SOURCE
+（未作修改，见 Packages/DuckCore/Sources/DuckCore/Upstream/）。界面结构、
+中文文案、关节编号与名称、手柄映射参数等参照了上游中控；App 图标裁剪自
+上游作者的实机照片 docs/assets/build-robot.jpg。为尊重上游作者的权利，本 App 整体按与上游
 中控相同的条款发布：
 
   个人非商业使用许可 1.0（Personal Non-Commercial License 1.0）

@@ -72,6 +72,16 @@ final class AppModel: ObservableObject {
     @Published var padMode: PadMode = .drive
     @Published var busyAction: String?
     @Published var lastStopResult: String?
+    @Published var repair = RepairState()
+    /// 与上游 sudo_credential 相同：默认只在本次运行期间记在内存；用户勾选后才存入钥匙串。
+    @Published var rememberSudoInKeychain = UserDefaults.standard.bool(forKey: "rememberSudoInKeychain") {
+        didSet {
+            UserDefaults.standard.set(rememberSudoInKeychain, forKey: "rememberSudoInKeychain")
+            if !rememberSudoInKeychain { Keychain.delete(account: settings.sudoAccount) }
+        }
+    }
+    private var sudoPassword: String?
+    private var repairTask: Task<Void, Never>?
 
     private(set) var session: DuckSession?
     private var eventsTask: Task<Void, Never>?
@@ -85,6 +95,7 @@ final class AppModel: ObservableObject {
     /// 上游规则：实体手柄接入时，网页（这里是 App）输入禁用。
     var motionInputBlockedReason: String? {
         if !isConnected { return "未连接" }
+        if repair.running { return "手柄连接修复进行中，App 摇杆与动作已暂停" }
         if system?.physicalPadConnected == true { return "实体手柄已连接，App 摇杆已禁用（与上游中控相同）" }
         return nil
     }
@@ -298,7 +309,7 @@ final class AppModel: ObservableObject {
     }
 
     func perform(_ action: DangerousAction) {
-        guard let s = session else { return }
+        guard let s = session, !repair.running else { return }
         busyAction = action.title
         Task {
             defer { self.busyAction = nil }
@@ -373,4 +384,117 @@ final class AppModel: ObservableObject {
             }
         }
     }
+
+    // MARK: 手柄连接修复（上游 gamepad_repair.py，原样在 Zero 上以 sudo 运行）
+
+    var hasSudoPassword: Bool {
+        sudoPassword != nil || (rememberSudoInKeychain && Keychain.getString(account: settings.sudoAccount) != nil)
+    }
+
+    func forgetSudoPassword() {
+        sudoPassword = nil
+        Keychain.delete(account: settings.sudoAccount)
+        log("已清除 Zero sudo 密码")
+        objectWillChange.send()
+    }
+
+    /// - enteredPassword: 本次在界面输入的密码（可空：先用已记住的；都没有时与上游一样尝试 `sudo -n`）。
+    func startRepair(address: String, operation: GamepadRepair.Operation, enteredPassword: String?) {
+        guard let s = session, !repair.running else { return }
+        guard GamepadRepair.normalizeAddress(address) != nil else {
+            repair.error = GamepadRepair.Failure.invalidAddress.description
+            return
+        }
+        let typed = enteredPassword.flatMap { $0.isEmpty ? nil : $0 }
+        if let typed, !GamepadRepair.isValidSudoPassword(typed) {
+            repair.error = GamepadRepair.Failure.invalidPassword.description
+            return
+        }
+        let stored = rememberSudoInKeychain ? Keychain.getString(account: settings.sudoAccount) : nil
+        let password = typed ?? sudoPassword ?? stored
+        // 本端摇杆先松开（发送一次释放意图）；卸力与否完全由板上脚本按上游流程决定。
+        releasePad()
+        repair = RepairState(running: true, operation: operation)
+        // 进度按到达顺序在主线程上处理。
+        var cont: AsyncStream<RepairEvent>.Continuation!
+        let events = AsyncStream<RepairEvent>(bufferingPolicy: .unbounded) { cont = $0 }
+        let sink = cont!
+        Task {
+            for await e in events {
+                switch e {
+                case .progress(let p): self.repairProgress(p)
+                case .detail(let d): self.log("手柄 / 详情：\(d)")
+                }
+            }
+        }
+        repairTask = Task {
+            defer { sink.finish() }
+            do {
+                let receipt = try await s.runGamepadRepair(
+                    address: address, operation: operation, password: password,
+                    onProgress: { p in sink.yield(.progress(p)) },
+                    onDetail: { d in sink.yield(.detail(d)) })
+                // 上游：命令成功后才记住本次输入的密码。
+                if let typed { self.rememberSudo(typed) }
+                self.repair.receipt = receipt
+                if receipt.completed && receipt.phase == "ready" && operation == .pair { self.repair.pairSucceeded = true }
+            } catch let f as GamepadRepair.Failure {
+                switch f {
+                case .passwordRequired:
+                    self.repair.needsPassword = true
+                case .passwordIncorrect:
+                    self.sudoPassword = nil
+                    Keychain.delete(account: self.settings.sudoAccount)
+                    self.repair.needsPassword = true
+                case .timedOut:
+                    if Task.isCancelled {
+                        self.repair.error = "已停止等待。板上事务没有被中断：它有 120 秒上限，结束时会恢复它暂停过的服务；请稍后点「连接／修复」核对结果（不会重复配对）。"
+                        self.repair.running = false
+                        return
+                    }
+                default: break
+                }
+                self.repair.error = f.description
+            } catch {
+                self.repair.error = "手柄修复失败：\(error)"
+            }
+            self.repair.running = false
+            self.refreshCatalog()
+        }
+    }
+
+    func cancelRepairWait() {
+        repairTask?.cancel()
+    }
+
+    private func rememberSudo(_ pw: String) {
+        sudoPassword = pw
+        if rememberSudoInKeychain { Keychain.setString(pw, account: settings.sudoAccount) }
+    }
+
+    private func repairProgress(_ p: GamepadRepair.Progress) {
+        if let i = repair.steps.firstIndex(where: { $0.phase == p.phase }) { repair.steps[i] = p } else { repair.steps.append(p) }
+        repair.current = p
+        if let e = p.evidence { repair.evidence = e }
+        if ["success", "failed", "warning"].contains(p.status) {
+            log("手柄 / \(p.title)：\(p.status == "success" ? "成功" : p.status == "failed" ? "失败" : "提示") · \(p.message)")
+        }
+    }
+}
+
+enum RepairEvent: Sendable {
+    case progress(GamepadRepair.Progress)
+    case detail(String)
+}
+
+struct RepairState {
+    var running = false
+    var operation: GamepadRepair.Operation = .repair
+    var steps: [GamepadRepair.Progress] = []
+    var current: GamepadRepair.Progress?
+    var evidence: GamepadRepair.Evidence?
+    var receipt: GamepadRepair.Receipt?
+    var error: String?
+    var needsPassword = false
+    var pairSucceeded = false
 }

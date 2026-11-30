@@ -143,6 +143,25 @@ for key in NSLocalNetworkUsageDescription NSAppTransportSecurity:NSAllowsLocalNe
   fi
 done
 
+# App 图标必须已编译进 Assets.car，并由 Info.plist 指向 AppIcon。
+if [[ ! -f "$APP/Assets.car" ]]; then
+  echo "missing Assets.car (app icon not compiled)" >&2
+  exit 1
+fi
+ICON_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$PLIST" 2>/dev/null \
+  || /usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$PLIST" 2>/dev/null || true)"
+echo "CFBundleIconName=$ICON_NAME"
+if [[ "$ICON_NAME" != "AppIcon" ]]; then
+  echo "Info.plist does not reference AppIcon" >&2
+  exit 1
+fi
+if ! xcrun --sdk iphoneos assetutil --info "$APP/Assets.car" 2>/dev/null | grep -q '"AppIcon"'; then
+  echo "Assets.car has no AppIcon rendition" >&2
+  xcrun --sdk iphoneos assetutil --info "$APP/Assets.car" 2>&1 | head -40 >&2 || true
+  exit 1
+fi
+ls "$APP"/AppIcon*.png 2>/dev/null || echo "note: no loose AppIcon*.png (fine for single-size catalogs on newer Xcode)"
+
 WORKDIR="$(mktemp -d)"
 mkdir -p "$WORKDIR/Payload"
 cp -a "$APP" "$WORKDIR/Payload/"

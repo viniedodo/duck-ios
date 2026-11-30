@@ -53,10 +53,10 @@ public enum SessionEvent: Sendable {
 /// 只读数据流自动重连（间隔 2 秒，与 agent.py 的 `stop.wait(2)` 相同）；控制请求失败绝不重发。
 public actor DuckSession {
     public nonisolated let events: AsyncStream<SessionEvent>
-    private let emit: AsyncStream<SessionEvent>.Continuation
+    let emit: AsyncStream<SessionEvent>.Continuation
     public nonisolated let config: ConnectionConfig
     public nonisolated let hostFingerprint: String
-    private let ssh: DuckSSHConnection
+    let ssh: DuckSSHConnection
     private var control: RPCClient?
     /// STOP 专用链路：不与其它请求排队（robotd 对同一连接按序处理，robot.init 等可能耗时数秒）。
     private var stopLink: RPCClient?

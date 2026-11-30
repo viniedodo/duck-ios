@@ -29,6 +29,8 @@ struct DeviceSettings: Codable, Equatable {
     var hostKeyID: String { "\(host.lowercased()):\(sshPort)" }
     var passwordAccount: String { "ssh-password:\(username)@\(host.lowercased()):\(sshPort)" }
 
+    var sudoAccount: String { "sudo-password:\(username)@\(host.lowercased()):\(sshPort)" }
+
     static let deviceKeyAccount = "device-ed25519"
 
     var padSettings: PadSettings {

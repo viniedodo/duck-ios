@@ -252,6 +252,9 @@ public final class ExecChannel: ByteChannel, @unchecked Sendable {
     public let command: String
     public let inbound: AsyncThrowingStream<Data, Error>
     let continuation: AsyncThrowingStream<Data, Error>.Continuation
+    /// 远端 stderr 的原始字节流（缓冲；通道结束时结束）。
+    public let stderrStream: AsyncStream<Data>
+    let stderrContinuation: AsyncStream<Data>.Continuation
     private let state = NIOLockedValueBox(State())
 
     struct State {
@@ -268,6 +271,9 @@ public final class ExecChannel: ByteChannel, @unchecked Sendable {
         var c: AsyncThrowingStream<Data, Error>.Continuation!
         self.inbound = AsyncThrowingStream(bufferingPolicy: .unbounded) { c = $0 }
         self.continuation = c
+        var e: AsyncStream<Data>.Continuation!
+        self.stderrStream = AsyncStream(bufferingPolicy: .unbounded) { e = $0 }
+        self.stderrContinuation = e
     }
 
     func attach(_ channel: Channel) {
@@ -307,6 +313,7 @@ public final class ExecChannel: ByteChannel, @unchecked Sendable {
     }
 
     func received(stderr: ByteBuffer) {
+        stderrContinuation.yield(Data(stderr.readableBytesView))
         state.withLockedValue { s in
             s.stderr.append(contentsOf: stderr.readableBytesView)
             if s.stderr.count > 4096 { s.stderr = s.stderr.suffix(4096) }
@@ -328,6 +335,23 @@ public final class ExecChannel: ByteChannel, @unchecked Sendable {
         if let error { continuation.finish(throwing: error) } else { continuation.finish() }
     }
 
+    /// 通道完全关闭（stderr 结束、退出码已到或不会再到）。
+    func channelClosed() {
+        stderrContinuation.finish()
+    }
+
+    /// 发送 EOF（关闭本端 stdin 方向），远端读到 EOF。
+    public func sendEOF() async throws {
+        guard let ch = state.withLockedValue({ $0.channel }), ch.isActive else { throw DuckSSHError.closed }
+        try await ch.close(mode: .output).get()
+    }
+
+    /// 等待通道关闭，返回远端退出码（远端未报告时为 nil）。
+    public func waitClosed() async -> Int? {
+        if let ch = state.withLockedValue({ $0.channel }) { try? await ch.closeFuture.get() }
+        return exitStatus
+    }
+
     public func send(_ data: Data) async throws {
         guard let ch = state.withLockedValue({ $0.channel }), ch.isActive else { throw DuckSSHError.closed }
         var buf = ch.allocator.buffer(capacity: data.count)
@@ -339,6 +363,7 @@ public final class ExecChannel: ByteChannel, @unchecked Sendable {
         let ch = state.withLockedValue { $0.channel }
         ch?.close(promise: nil)
         finished(error: nil)
+        if ch == nil { channelClosed() }
     }
 }
 
@@ -394,6 +419,7 @@ final class ExecHandler: ChannelDuplexHandler, @unchecked Sendable {
 
     func channelInactive(context: ChannelHandlerContext) {
         owner.finished(error: nil)
+        owner.channelClosed()
         context.fireChannelInactive()
     }
 

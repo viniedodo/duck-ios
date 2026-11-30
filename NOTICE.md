@@ -7,6 +7,14 @@
   - 中控原创部分：个人非商业使用许可 1.0（`licenses/upstream/`）。
   - 固件 Rust 工作区、`duck-ipc-proto`：Apache-2.0（`licenses/third-party/Apache-2.0.txt`）。
     本 App 只按其公开的 JSON-RPC 方法名与参数形状通信，没有包含其源码。
+  - **原样包含的上游文件**（个人非商业使用许可 1.0，未修改）：
+    - `microduck-hd1910/firmware/console/gamepad_repair.py`（V315 发布包中的 `gamepad_repair.py`，sha256 `1624a5870086d2c859e75402b19921c3056f3418cea288fe76ca30488290792d`）
+    - `manage_stdin.py` 中的 `WRAPPER_SOURCE` 字符串（sha256 `091480ede2fc4b6b4c893aff981be9a7b3107a73cfcc4ab5f9ed1f7e6a0afcf0`）
+    - 嵌入位置：`Packages/DuckCore/Sources/DuckCore/Upstream/UpstreamScripts.swift`（由 `tools/embed_upstream.py` 生成）。
+  - **App 图标**：裁剪并缩放自上游仓库 `docs/assets/build-robot.jpg`（作者实机照片，提交 9fc9bac8，
+    sha256 `6054c452e5ce9286b1d11e1c8bc480ccec95c8dcd5fbf30b4f3d0496d2dd9b8e`）。上游根目录 `LICENSE` 将 `docs/`
+    中作者原创、有权单独许可的资料归入个人非商业条款；该许可文本没有逐张列出照片，本 App 按同一条款
+    （个人、非商业、署名、注明修改）使用。修改：裁剪为正方形、缩放到 1024×1024、去除透明通道。
 
 ## 修改说明（Notice of changes）
 
@@ -17,7 +25,9 @@
    访问 `/run/robotd.sock`、`/run/tofd/tof.sock`（上游 PC 端用 `ssh -L` 转发同一组套接字）。
 3. 新增：按主机记录的 SSH 主机指纹信任（首次核对），密码 / 本机 Ed25519 私钥存 iOS 钥匙串；
    常驻 STOP 按钮；危险操作二次确认；触屏手柄默认速度比上游低（0.15 m/s / 1.0 rad/s）。
-4. 未移植的功能见 README「没有移植的功能」。
+4. 手柄连接修复：原样运行上游 `gamepad_repair.py`，只替换了"由谁通过 SSH 提交"这一层（Swift 代替 console.py）。
+5. 新增 App 图标（见上）。
+6. 未移植的功能见 README「没有移植的功能」。
 
 ## 第三方组件
 

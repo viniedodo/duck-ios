@@ -5,6 +5,7 @@ struct ControlView: View {
     @EnvironmentObject var model: AppModel
     @State private var confirm: DangerousAction?
     @State private var mouth: Double = 0
+    @State private var showRepair = false
 
     /// robotd `robot.sound` 支持的 tag（duck-ipc-proto / agent.py）。
     private struct Sound: Identifiable { let id: String; let label: String }
@@ -20,7 +21,13 @@ struct ControlView: View {
                 if model.isConnected { content } else { NotConnectedHint() }
             }
             .navigationTitle("控制")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("手柄连接修复") { showRepair = true }.disabled(!model.isConnected)
+                }
+            }
         }
+        .sheet(isPresented: $showRepair) { GamepadRepairView() }
         .onDisappear { model.releasePad() }
         .confirmationDialog(confirm?.title ?? "", isPresented: Binding(
             get: { confirm != nil }, set: { if !$0 { confirm = nil } }

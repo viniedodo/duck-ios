@@ -25,6 +25,6 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "DuckProbe", dependencies: ["DuckCore"]),
-        .testTarget(name: "DuckCoreTests", dependencies: ["DuckCore"]),
+        .testTarget(name: "DuckCoreTests", dependencies: ["DuckCore", .product(name: "Crypto", package: "swift-crypto")]),
     ]
 )
