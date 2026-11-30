@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Select newest Xcode (needs 16.3+ for swift-nio-ssh)
         run: |
@@ -71,7 +71,7 @@ jobs:
         run: bash scripts/package_ipa.sh "$PWD/build/DuckConsole.xcarchive" "$PWD/build/DuckConsole-unsigned.ipa"
 
       - name: Upload unsigned IPA
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: DuckConsole-unsigned-ipa
           path: build/DuckConsole-unsigned.ipa
@@ -80,7 +80,7 @@ jobs:
 
       - name: Upload build log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: xcodebuild-log
           path: build/xcodebuild.log
@@ -94,7 +94,7 @@ jobs:
       contents: write
     steps:
       - name: Download IPA
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: DuckConsole-unsigned-ipa
           path: dist
