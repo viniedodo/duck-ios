@@ -96,8 +96,7 @@ extension AppModel {
             switch f {
             case .passwordRequired, .passwordIncorrect:
                 if case .passwordIncorrect = f {
-                    sudoPassword = nil
-                    Keychain.delete(account: settings.sudoAccount)
+                    discardSudoPassword()
                 }
                 featureMessage = f.description
             default:
@@ -432,7 +431,7 @@ extension AppModel {
             featureMessage = "请先进入编号或板卡测试维护会话"
             return
         }
-        var req = request
+        let req = request
         do { _ = try Maintenance.validate(req) } catch { featureMessage = String(describing: error); return }
         let typed = enteredSudo.flatMap { $0.isEmpty ? nil : $0 }
         let sudo = resolvedAndCheckSudo(entered: enteredSudo)

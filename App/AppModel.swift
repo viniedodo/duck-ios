@@ -409,6 +409,12 @@ final class AppModel: ObservableObject {
         sudoPassword != nil || (rememberSudoInKeychain && Keychain.getString(account: settings.sudoAccount) != nil)
     }
 
+    /// 密码错误时丢弃内存和钥匙串中的 sudo 密码（不写日志）。
+    func discardSudoPassword() {
+        sudoPassword = nil
+        Keychain.delete(account: settings.sudoAccount)
+    }
+
     func forgetSudoPassword() {
         sudoPassword = nil
         Keychain.delete(account: settings.sudoAccount)

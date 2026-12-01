@@ -27,7 +27,7 @@ struct NumberingView: View {
                 } else {
                     KV(k: "会话", v: model.maintenanceState?["session_id"]?.string ?? "已进入")
                     Button("结束维护") {
-                        var r = Maintenance.Request(action: "end")
+                        let r = Maintenance.Request(action: "end")
                         model.runMaintenance(r, enteredSudo: sudo)
                     }
                     .disabled(model.featureBusy)
