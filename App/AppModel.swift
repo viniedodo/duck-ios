@@ -73,6 +73,22 @@ final class AppModel: ObservableObject {
     @Published var busyAction: String?
     @Published var lastStopResult: String?
     @Published var repair = RepairState()
+    @Published var featureBusy = false
+    let recorder = Recording.Store()
+    @Published var wifiStatus: WifiManage.Status?
+    @Published var wifiBusy = false
+    @Published var firmwareInfo: FirmwarePackage.Info?
+    @Published var firmwareProgress: [(String, String, String)] = []
+    @Published var preparedArchive: Data?
+    @Published var preflight: JSONValue?
+    @Published var maintenanceState: JSONValue?
+    @Published var maintenanceToken: String?
+    @Published var workerPath: String?
+    @Published var scanDevices: [JSONValue] = []
+
+    @Published var recordingOn = false
+    @Published var replayFrame: JSONValue?
+    @Published var featureMessage: String?
     /// 与上游 sudo_credential 相同：默认只在本次运行期间记在内存；用户勾选后才存入钥匙串。
     @Published var rememberSudoInKeychain = UserDefaults.standard.bool(forKey: "rememberSudoInKeychain") {
         didSet {
@@ -96,6 +112,7 @@ final class AppModel: ObservableObject {
     var motionInputBlockedReason: String? {
         if !isConnected { return "未连接" }
         if repair.running { return "手柄连接修复进行中，App 摇杆与动作已暂停" }
+        if featureBusy { return "维护或服务操作进行中，App 摇杆与动作已暂停" }
         if system?.physicalPadConnected == true { return "实体手柄已连接，App 摇杆已禁用（与上游中控相同）" }
         return nil
     }
@@ -231,6 +248,7 @@ final class AppModel: ObservableObject {
             // 10 Hz 足够显示；避免 SwiftUI 过度刷新
             state = s
             lastStateAt = Date()
+            if recordingOn { recordLiveFrame() }
         case .capabilities(let c): capabilities = c
         case .bus(let b):
             bus = b
@@ -467,7 +485,13 @@ final class AppModel: ObservableObject {
         repairTask?.cancel()
     }
 
-    private func rememberSudo(_ pw: String) {
+    func resolvedSudoPassword(entered: String?) -> String? {
+        let typed = entered.flatMap { $0.isEmpty ? nil : $0 }
+        let stored = rememberSudoInKeychain ? Keychain.getString(account: settings.sudoAccount) : nil
+        return typed ?? sudoPassword ?? stored
+    }
+
+    func rememberSudo(_ pw: String) {
         sudoPassword = pw
         if rememberSudoInKeychain { Keychain.setString(pw, account: settings.sudoAccount) }
     }

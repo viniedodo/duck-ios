@@ -13,6 +13,7 @@ struct RootView: View {
                 ServosView().tabItem { Label("舵机", systemImage: "gearshape.2") }
                 SensorsView().tabItem { Label("传感器", systemImage: "dot.radiowaves.left.and.right") }
                 CameraView().tabItem { Label("摄像头", systemImage: "video") }
+                MaintainHubView().tabItem { Label("维护", systemImage: "wrench.and.screwdriver") }
             }
         }
         .sheet(item: $model.pendingHostKey) { p in

@@ -75,6 +75,18 @@ App ──http://Zero:8080/frame──> 快照（备用）
 | 快照 | 摄像头 → 快照 | `GET http://地址:8080/frame`（PNG） | `native/mediad/src/web.rs` |
 | 轨迹与系统 | 总览 → 运动状态 / Zero 系统 | `robot.state.odom`、远端读 `/proc`、`/run/*/identity.json` | `V315/agent.py`、`V315/telemetry.py` |
 | 系统日志 / 事件日志 | 总览 → 系统日志 | App 自己的连接与 RPC 事件日志，可分享导出 | `V315/system_log.py`（上游也是中控本地的会话事件日志） |
+| Wi-Fi 状态 / 扫描 / 连接 / 忘记 | 维护 → Wi-Fi 与热点（先显示当前状态） | 原样 `wifi_manager.py` 经 sudo 包装器，`python3 -u -c`，JSON 只走 stdin；密码不进 argv 或日志 | `V315/wifi_client.py`、`V315/wifi_manager.py`、`V315/static/wifi-panel.js` |
+| 开启热点 | 维护 → Wi-Fi 与热点（需确认） | 原样 `hotspot_control.py` + 随包 `microduck-public-image.sh`（gzip mtime=0 再 base64，与中控相同） | `V315/service_control.py` `enable_hotspot`、`V315/hotspot_control.py`、`V315/static/firmware.js` |
+| 舵机编号、扫描、保存 / 互换、中位校准、核验 | 维护 → 舵机编号（需确认；会停止 robotd） | 预检 / 准备组件用原样 `REMOTE_SOURCE`；编号调用已安装的 `maintenance_worker.py`（或本版组件目录），JSON 走 stdin；不发明额外 EEPROM 写入 | `V315/workspace_control.py`、`V315/maintenance_control.py`、`V315/maintenance_components.py`、`V315/maintenance_positions.py` |
+| 板卡测试（IMU / 麦克风 / 鸭叫） | 维护 → 板卡测试 | 同上，worker 动作 `imu-start` / `mic-start` / `duck-play` 等 | `V315/static/four-pages.js`、worker 已装在 Zero |
+| 切换标定 / 运动模式 | 维护 → 模式与参数、关节标定（需确认，会重启 robotd） | 原样 `mode_switch_observer.py` | `V315/service_control.py` `switch_mode`、`V315/workspace_control.py` |
+| 关节标定（移动、整组居中、保存关节、IMU 方向） | 维护 → 关节标定（需确认） | `robot.busCommand`（move / center / capture / verify-imu），字段与 `validate()` 一致 | `V315/service_control.py` `validate`、`ServiceTransport.call` |
+| 固件升级 | 维护 → 固件升级（需确认；额外警告可能无法开机） | 只接受内层 `Microduck-Robotd-FT6-R17.tar.gz` SHA-256 与 V315 清单一致的 ZIP；`mktemp`+原样上传脚本+`tar` 不提权，`service.sh reset-models` 与清理提权。不随包 30 MiB 固件，不自动试刷 | `V315/firmware_packages.py`、`V315/staging_upload.py`、`V315/service_control.py` `upgrade` |
+| 动作缩放、运行中头部/嘴巴幅度 | 维护 → 模式与参数（需确认；缩放开机会卸力并重启固件） | `service.sh action-scale` / `pad-settings` | `V315/service_control.py`、`V315/static/advanced-parameters.js` |
+| 合唱首次启用 / 开始 / 停止 | 维护 → 模式与参数（启用需卸力确认，会重启 robotd） | 原样 `chorale_setup.py`；开始/停止为 `robot.chorale {active}` | `V315/chorale_setup.py`、`V315/static/chorale.js` |
+| 重启固件（reconnect） | 维护 → 模式与参数（需确认） | `service.sh reconnect` | `V315/service_control.py` |
+| 录制与回放 | 维护 → 录制与诊断 | 本机记录状态流，格式 `microduck-console-recording/v1`（最多 1200 帧）；回放只读，不向鸭子发动作。板上不另存这份记录 | `V315/telemetry.py` `Store.recording`、`V315/console.py` `/api/recording` |
+| 诊断导出 | 维护 → 录制与诊断（分享表） | `microduck-console-diagnostic/v1`，去掉密码/令牌；可选运行原样 `startup_diagnostic.py`（只读，不打开串口） | `V315/static/diagnostic-export.js`、`V315/startup_diagnostic.py` |
 
 ### 手柄连接修复是怎么做的
 
@@ -95,19 +107,15 @@ sudo：没有已知密码时先试 `sudo -n`（免密 sudo）；需要密码时 
 取消：上游这个操作「执行一次，不自动重试」，没有中途取消。App 的「停止等待」只停止等待结果，**不会中断**板上事务——
 中途掐断可能让输入服务停在暂停状态；脚本自己有 120 秒上限并在结束时恢复服务。App 端等待上限 255 秒（上游 240 + 15）。
 
-## 3. 没有移植的功能，以及原因
+## 3. 没有做成原生界面的功能，以及原因
 
-| 网页功能 | 原因 |
-|---|---|
-| 舵机校准、编号、测试模式（four-pages / calibration） | 需要 `sudo`，并向 Zero 上传 1669 行的 `maintenance_worker.py` 停掉 robotd 直接写舵机 EEPROM；在手机上做风险太高，请继续用电脑中控 |
-| 固件 / 服务升级（firmware.js、firmware_packages.py、staging_upload.py） | 需要上传安装包并在 Zero 上安装，失败可能让鸭子无法启动 |
-| Wi-Fi / 热点设置（wifi_manager.py、hotspot_control.py） | 需要 Zero 的 sudo 密码；改错会让手机和电脑都连不上鸭子 |
-| AI 智能体 · 语音与视觉（豆包，ai_*.py） | 依赖电脑的麦克风/扬声器、豆包 API 密钥和大量 Python 依赖（`_ai_vendor`） |
-| 调试记录与回放、导出诊断包 | 依赖 console.py 本地录制与打包；App 只提供日志与舵机 CSV 导出 |
-| 鸭子 3D 视图（three.js + 约 11 MB 网格） | 体积大、需要 SceneKit 重做；对控制无影响 |
-| 合唱（chorale） | 依赖蓝牙同步与 btd 设置流程 |
-| 音色管理 / 音量设置（voice_preferences.py、board_audio.py） | 属于 AI 语音模块与板载音频配置，随 AI 功能一起未移植 |
-| 高级参数（advanced-parameters.js） | 通过服务任务改写已安装行走模型的动作缩放，属于修改运行参数 |
+| 网页功能 | 原因 | 本版如何测试 |
+|---|---|---|
+| 鸭子 3D 视图（three.js + 约 11 MB `duck-visual.bin`） | 网格许可是 Creative Commons BY-SA-NC（版本未标明），与本 App 的非商用条款相容，但格式是自定义烘焙网格，不是 glTF / USDZ。原生 SceneKit 加载器无法在 Linux 编译或目视验证，本版不打包，以免只增大 ipa | 未实现，故无界面测试 |
+| 豆包语音 / 视觉智能体（`ai_doubao.py` 等） | 网页中控把**电脑**当麦克风和扬声器，并依赖 `_ai_vendor` 一整套 Python 运行时。手机本来可以当音频端，但完整实时会话需要 AVAudioEngine，无法在本仓库的 Linux 环境里如实测试；本版不把 API 密钥写进源码或日志。请继续用电脑中控，或鸭子上已安装的独立语音服务 | 未实现实时会话 |
+| 音色库管理（`voice_preferences.py`） | 属于豆包音色列表，随上面的 AI 运行时一起未移植 | — |
+| 原始遥测镜像（`raw_telemetry.py`，`r17.raw.v1`） | 高频调试通道，舵机页已提供 `robot.busStatus` 诊断；再做一个原生镜像对日常使用没有必要 | — |
+| 总线读序调试（`read-order`） | 标定阶段的底层时序工具，不是日常操作 | — |
 
 ## 4. 推送到 GitHub 并拿到 .ipa
 
@@ -197,7 +205,7 @@ licenses/                       上游许可与第三方许可全文
 
 - 上游：**Microduck-kissqy**（<https://github.com/kissqy/Microduck-kissqy>），Console Studio V315。
   中控原创部分采用**个人非商业使用许可 1.0**；固件 Rust 工作区与 `duck-ipc-proto` 为 Apache-2.0。
-- 本 App 的 Swift 代码为重新编写；唯一原样包含的上游代码是手柄修复所需的 `gamepad_repair.py` 与 `manage_stdin.WRAPPER_SOURCE`（未修改，见 `Packages/DuckCore/Sources/DuckCore/Upstream/`）。界面结构、文案、关节命名与手柄参数也参照了上游中控，
+- 本 App 的 Swift 代码为重新编写；原样包含的上游代码（均未修改，由 `tools/embed_upstream.py` 生成，见 `Packages/DuckCore/Sources/DuckCore/Upstream/`）包括：`gamepad_repair.py`、`wifi_manager.py`、`hotspot_control.py`、`mode_switch_observer.py`、`startup_diagnostic.py`、`chorale_setup.py`、`manage_stdin` 的两个包装器、`POSITION_CALL_SOURCE`、`maintenance_components.REMOTE_SOURCE`、热点脚本的 gzip+base64，以及本版维护组件四个文件的字节。界面结构、文案、关节命名与手柄参数也参照了上游中控，
   因此**整体按上游相同的个人非商业条款发布**（见 `LICENSE`）：仅限自然人个人非商业学习、使用、修改与免费分享；
   组织或商业用途须事先取得上游权利人书面许可。分享时请保留 `LICENSE`、`NOTICE.md`、`licenses/` 与修改说明。
 - 第三方：stasel/WebRTC（BSD 风格 + 专利授权）、apple/swift-nio、swift-nio-ssh、swift-crypto 等（Apache-2.0），详见 `NOTICE.md`。
@@ -205,6 +213,13 @@ licenses/                       上游许可与第三方许可全文
 
 ## 11. 更新记录
 
+- **0.3.0**（build 4）
+  - 把 V315 网页中控里还能做成原生界面的功能补进「维护」页：Wi-Fi / 热点、舵机编号与中位校准、板卡测试、标定模式与关节标定、固件升级、动作缩放与手柄幅度、合唱、录制回放、诊断导出。
+  - 危险操作都要确认，文案与中控一致，并多一行中文风险说明。固件升级另有「刷写失败可能无法开机」的醒目警告。sudo 密码仍只走 stdin 认证帧，默认不进钥匙串。
+  - 固件包不随 App 分发；只接受内层 tar.gz SHA-256 与 V315 清单一致的 ZIP。维护组件（约 32 KB）按清单校验后随包，进入编号时若板上缺失则按中控流程准备，不覆盖异常目录。
+  - 真机上的 sudo 路径与上游相同（同一包装器、同一脚本、同一确认字段）；本仓库只在 Linux 盒子上对假服务和单元测试做了验证，没有在真鸭子上执行编号、刷写或改 Wi-Fi。
+  - 未做成界面：3D 视图（自定义网格无法在此环境验证）、豆包实时语音（无法在 Linux 上测试 AVAudioEngine）、原始遥测镜像与读序调试。
+  - 单元测试 35 → 59 个（帧格式、argv 不含密钥、确认门闩、ZIP / Wi-Fi / 维护校验、诊断脱敏、上传接收端脚本往返）。
 - **0.2.1**（build 3）
   - 修复 GitHub Actions 上 `swift test` 失败：上游 sudo 包装器 `WRAPPER_SOURCE` 用的 `os.memfd_create` 只有 Linux 的 Python 才有，macOS runner 上会报「管理输入帧无效或无法执行，命令未重发」并退出 125。只影响测试主机；Zero 是 Linux，真机流程不变。
   - 测试改为：任何平台都用等价的临时文件替身真正执行上游 wrapper 的全部帧校验（含 3 个坏帧反例）；与 Zero 完全相同的原生调用只在有 memfd_create 的 Linux 上运行，macOS 上跳过并写明原因。

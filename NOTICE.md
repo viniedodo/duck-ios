@@ -38,3 +38,12 @@
 | [apple/swift-nio](https://github.com/apple/swift-nio) | 2.x | Apache-2.0 |
 | [apple/swift-crypto](https://github.com/apple/swift-crypto) | 3.x–5.x | Apache-2.0 |
 | swift-atomics / swift-collections / swift-system / swift-asn1（间接依赖） | — | Apache-2.0 |
+
+## 本版（0.3.0）额外原样嵌入的 V315 文件
+
+以下文件由 `tools/embed_upstream.py` 从 Microduck Console Studio V315 逐字节嵌入，未作修改，继续适用上游个人非商业使用许可 1.0（维护组件与热点脚本随中控分发，几何网格未纳入本 App）：
+
+- `wifi_manager.py`、`hotspot_control.py`、`resources/wifi-r5/microduck-public-image.sh`
+- `mode_switch_observer.py`、`startup_diagnostic.py`、`chorale_setup.py`
+- `manage_stdin.WRAPPER_SOURCE`、`STREAM_WRAPPER_SOURCE`、`maintenance_positions.POSITION_CALL_SOURCE`
+- `maintenance_components.REMOTE_SOURCE` 以及随包维护组件四文件（`maintenance_worker.py`、`board_audio.py`、`ai_hat_audio.py`、`ai_audio_meter.py`）
